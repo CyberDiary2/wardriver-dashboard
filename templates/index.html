@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>wardriver dashboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css"/>
+<style>
+:root {
+  --bg:     #1e2326;
+  --panel:  #272e33;
+  --border: #374145;
+  --text:   #d3c6aa;
+  --muted:  #859289;
+  --accent: #a7c080;
+  --green:  #83c092;
+  --red:    #e67e80;
+  --purple: #d699b6;
+  --orange: #e69875;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:monospace; font-size:13px; }
+
+header {
+  padding:14px 20px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:16px;
+}
+header h1 { font-size:16px; color:var(--accent); letter-spacing:2px; }
+header .sub { color:var(--muted); font-size:12px; }
+
+.layout {
+  display:grid;
+  grid-template-columns:260px 1fr;
+  grid-template-rows:auto 1fr;
+  height:calc(100vh - 49px);
+}
+
+/* stat cards */
+.cards {
+  grid-column:1/-1;
+  display:flex; gap:1px;
+  border-bottom:1px solid var(--border);
+  background:var(--border);
+}
+.card {
+  flex:1; background:var(--panel);
+  padding:14px 18px;
+}
+.card .label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:1px; }
+.card .value { font-size:26px; font-weight:bold; color:var(--accent); margin-top:4px; }
+.card .value.red    { color:var(--red); }
+.card .value.green  { color:var(--green); }
+.card .value.purple { color:var(--purple); }
+
+/* sidebar */
+.sidebar {
+  border-right:1px solid var(--border);
+  overflow-y:auto;
+  display:flex; flex-direction:column; gap:1px;
+  background:var(--border);
+}
+.panel {
+  background:var(--panel);
+  padding:14px;
+}
+.panel h3 {
+  color:var(--muted); font-size:11px; text-transform:uppercase;
+  letter-spacing:1px; margin-bottom:10px;
+}
+canvas { width:100% !important; }
+
+.ssid-list { display:flex; flex-direction:column; gap:4px; }
+.ssid-row {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:3px 0; border-bottom:1px solid var(--border);
+}
+.ssid-name { color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:160px; }
+.ssid-count { color:var(--accent); font-size:11px; min-width:40px; text-align:right; }
+
+.session-list { display:flex; flex-direction:column; gap:4px; }
+.session-row {
+  padding:5px 0; border-bottom:1px solid var(--border);
+  cursor:pointer;
+}
+.session-row:hover .session-file { color:var(--accent); }
+.session-file { font-size:11px; color:var(--muted); word-break:break-all; }
+.session-count { color:var(--green); font-size:12px; }
+
+/* map */
+#map { background:#1e2326; }
+
+/* filter bar */
+#filter-bar {
+  position:fixed; bottom:20px; right:16px; z-index:1000;
+  background:rgba(30,35,38,0.93); border:1px solid #374145;
+  padding:10px 14px; border-radius:6px; font-size:12px;
+  display:flex; flex-direction:column; gap:6px;
+}
+#filter-bar h4 { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px; }
+.enc-checkbox { display:flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
+.enc-checkbox input { accent-color:var(--accent); width:13px; height:13px; cursor:pointer; }
+.enc-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+.enc-label { color:var(--text); }
+.enc-count { color:var(--muted); margin-left:auto; padding-left:12px; }
+#filter-bar .all-btn {
+  margin-top:4px; padding:3px 8px; background:var(--border);
+  border:1px solid #444; color:var(--muted); border-radius:3px;
+  cursor:pointer; font-size:11px; font-family:monospace;
+}
+#filter-bar .all-btn:hover { color:var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>WARDRIVER</h1>
+  <span class="sub" id="hdr-sub">loading...</span>
+</header>
+
+<div class="layout">
+
+  <div class="cards">
+    <div class="card"><div class="label">unique networks</div><div class="value" id="s-total">—</div></div>
+    <div class="card"><div class="label">total sightings</div><div class="value green" id="s-sightings">—</div></div>
+    <div class="card"><div class="label">open networks</div><div class="value red" id="s-open">—</div></div>
+    <div class="card"><div class="label">sessions</div><div class="value purple" id="s-sess">—</div></div>
+  </div>
+
+  <div class="sidebar">
+    <div class="panel">
+      <h3>encryption</h3>
+      <canvas id="enc-chart" height="160"></canvas>
+    </div>
+    <div class="panel">
+      <h3>channels</h3>
+      <canvas id="ch-chart" height="130"></canvas>
+    </div>
+    <div class="panel">
+      <h3>signal strength (dBm)</h3>
+      <canvas id="rssi-chart" height="120"></canvas>
+    </div>
+    <div class="panel">
+      <h3>top SSIDs</h3>
+      <div class="ssid-list" id="ssid-list"></div>
+    </div>
+    <div class="panel">
+      <h3>sessions</h3>
+      <div class="session-list" id="session-list"></div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+</div>
+
+<div id="filter-bar">
+  <h4>filter map</h4>
+  <div id="enc-filters"></div>
+  <button class="all-btn" id="select-all-btn">select all</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script>
+Chart.defaults.color = '#859289';
+Chart.defaults.borderColor = '#374145';
+
+const ENC_COLORS = {
+  WPA3:'#d699b6', WPA2:'#a7c080', WPA:'#83c092', WEP:'#e69875', Open:'#e67e80', Other:'#dbbc7f'
+};
+
+// stats
+fetch('/api/stats').then(r=>r.json()).then(d=>{
+  document.getElementById('s-total').textContent    = d.total.toLocaleString();
+  document.getElementById('s-sightings').textContent = d.sightings.toLocaleString();
+  document.getElementById('s-open').textContent      = d.open_nets.toLocaleString();
+  document.getElementById('s-sess').textContent      = d.sessions;
+  document.getElementById('hdr-sub').textContent =
+    d.total.toLocaleString() + ' unique networks across ' + d.sessions + ' sessions';
+});
+
+// encryption pie + points loaded together so filter is ready before markers render
+Promise.all([
+  fetch('/api/encryption').then(r=>r.json()),
+  fetch('/api/points').then(r=>r.json()),
+]).then(([encData, pts]) => {
+  buildFilterBar(encData);
+
+  pts.forEach(p=>{
+    const [lat,lon,ssid,mac,crypt,ch,rssi,manuf] = p;
+    const enc = encType(crypt);
+    const col = ENC_COLORS[enc] || '#facc15';
+    const marker = L.circleMarker([lat,lon],{
+      radius:4, color:col, fillColor:col, fillOpacity:0.85, weight:1
+    })
+    .bindPopup(
+      `<b>${ssid||'(hidden)'}</b><br>` +
+      `mac: ${mac}<br>` +
+      (manuf ? `manuf: ${manuf}<br>` : '') +
+      `enc: ${crypt||'open'}<br>` +
+      `ch: ${ch} &nbsp; rssi: ${rssi} dBm`
+    );
+    allMarkers.push({marker, enc});
+  });
+  applyFilter();
+
+  new Chart(document.getElementById('enc-chart'), {
+    type:'doughnut',
+    data:{
+      labels: encData.map(d=>d.enc),
+      datasets:[{
+        data: encData.map(d=>d.cnt),
+        backgroundColor: encData.map(d=>ENC_COLORS[d.enc]||'#facc15'),
+        borderWidth:0,
+      }]
+    },
+    options:{
+      plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, padding:8, font:{size:11} } } },
+      cutout:'60%',
+    }
+  });
+});
+
+// channels
+fetch('/api/channels').then(r=>r.json()).then(data=>{
+  new Chart(document.getElementById('ch-chart'), {
+    type:'bar',
+    data:{
+      labels: data.map(d=>d.channel),
+      datasets:[{
+        data: data.map(d=>d.cnt),
+        backgroundColor:'#22c55e88',
+        borderColor:'#22c55e',
+        borderWidth:1,
+      }]
+    },
+    options:{
+      plugins:{ legend:{display:false} },
+      scales:{
+        x:{ ticks:{font:{size:10}} },
+        y:{ ticks:{font:{size:10}} }
+      }
+    }
+  });
+});
+
+// rssi distribution
+fetch('/api/rssi_dist').then(r=>r.json()).then(data=>{
+  new Chart(document.getElementById('rssi-chart'), {
+    type:'bar',
+    data:{
+      labels: data.map(d=>d.bucket+'dBm'),
+      datasets:[{
+        data: data.map(d=>d.cnt),
+        backgroundColor:'#a78bfa88',
+        borderColor:'#a78bfa',
+        borderWidth:1,
+      }]
+    },
+    options:{
+      plugins:{ legend:{display:false} },
+      scales:{
+        x:{ ticks:{font:{size:9}, maxRotation:45} },
+        y:{ ticks:{font:{size:10}} }
+      }
+    }
+  });
+});
+
+// top SSIDs
+fetch('/api/top_ssids').then(r=>r.json()).then(data=>{
+  const el = document.getElementById('ssid-list');
+  el.innerHTML = data.map(d=>
+    `<div class="ssid-row">
+      <span class="ssid-name" title="${d.ssid}">${d.ssid}</span>
+      <span class="ssid-count">${d.cnt.toLocaleString()}</span>
+    </div>`
+  ).join('');
+});
+
+// sessions
+fetch('/api/sessions').then(r=>r.json()).then(data=>{
+  const el = document.getElementById('session-list');
+  el.innerHTML = data.map(d=>
+    `<div class="session-row">
+      <div class="session-count">${d.count.toLocaleString()} networks</div>
+      <div class="session-file">${d.filename.replace('Kismet-','').replace('-1.wiglecsv','')}</div>
+    </div>`
+  ).join('');
+});
+
+// map
+const map = L.map('map').setView([28.22, -82.37], 11);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution:'&copy; OpenStreetMap &copy; CARTO',
+  subdomains:'abcd', maxZoom:19
+}).addTo(map);
+
+function encType(crypt) {
+  if (!crypt || crypt === 'Open') return 'Open';
+  const c = crypt.toUpperCase();
+  if (c.includes('WPA3')) return 'WPA3';
+  if (c.includes('WPA2')) return 'WPA2';
+  if (c.includes('WPA'))  return 'WPA';
+  if (c.includes('WEP'))  return 'WEP';
+  return 'Other';
+}
+
+const activeFilters = new Set();
+const allMarkers = [];
+const cluster = L.markerClusterGroup({ maxClusterRadius:40, disableClusteringAtZoom:17 });
+map.addLayer(cluster);
+
+function applyFilter() {
+  cluster.clearLayers();
+  allMarkers.forEach(({marker, enc}) => {
+    if (activeFilters.has(enc)) cluster.addLayer(marker);
+  });
+}
+
+function buildFilterBar(encData) {
+  const container = document.getElementById('enc-filters');
+  container.innerHTML = '';
+  encData.forEach(({enc, cnt}) => {
+    activeFilters.add(enc);
+    const col = ENC_COLORS[enc] || '#facc15';
+    const label = document.createElement('label');
+    label.className = 'enc-checkbox';
+    label.innerHTML =
+      `<input type="checkbox" checked data-enc="${enc}">` +
+      `<span class="enc-dot" style="background:${col}"></span>` +
+      `<span class="enc-label">${enc}</span>` +
+      `<span class="enc-count">${cnt.toLocaleString()}</span>`;
+    label.querySelector('input').addEventListener('change', e => {
+      if (e.target.checked) activeFilters.add(enc);
+      else activeFilters.delete(enc);
+      applyFilter();
+    });
+    container.appendChild(label);
+  });
+}
+
+document.getElementById('select-all-btn').addEventListener('click', () => {
+  document.querySelectorAll('#enc-filters input[type=checkbox]').forEach(cb => {
+    cb.checked = true;
+    activeFilters.add(cb.dataset.enc);
+  });
+  applyFilter();
+});
+
+</script>
+</body>
+</html>

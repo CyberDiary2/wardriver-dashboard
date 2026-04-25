@@ -1,0 +1,8 @@
+wardriver.db
+*.csv
+*.kismet
+*.wiglecsv
+*.pcapng
+*.gpx
+__pycache__/
+*.pyc
