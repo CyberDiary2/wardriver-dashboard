@@ -208,6 +208,13 @@ Promise.all([
   });
   applyFilter();
 
+  // Center on the actual captured points instead of a fixed location, so the
+  // map never opens on an empty area when you drove somewhere else.
+  if (pts.length) {
+    map.fitBounds(pts.map(p => [p[0], p[1]]), { padding:[30,30], maxZoom:17 });
+  }
+  setTimeout(() => map.invalidateSize(), 200);
+
   new Chart(document.getElementById('enc-chart'), {
     type:'doughnut',
     data:{
@@ -295,10 +302,38 @@ fetch('/api/sessions').then(r=>r.json()).then(data=>{
 
 // map
 const map = L.map('map').setView([28.22, -82.37], 11);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+
+// Basemap tiles are free and keyless (CARTO). No API key is required.
+// A blank/grey map means the tiles couldn't be fetched (no internet or a
+// blocked CDN), not a missing key. We offer an OpenStreetMap fallback and
+// say so plainly if the tiles fail.
+const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
   attribution:'&copy; OpenStreetMap &copy; CARTO',
   subdomains:'abcd', maxZoom:19
-}).addTo(map);
+});
+const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution:'&copy; OpenStreetMap contributors', maxZoom:19
+});
+cartoTiles.addTo(map);
+L.control.layers({ 'CARTO dark': cartoTiles, 'OpenStreetMap': osmTiles }, null,
+                 { position:'topright' }).addTo(map);
+
+// If tiles can't load, show one honest notice (grey map = no connection, not a key).
+let tileErrorShown = false;
+function showMapNotice(msg) {
+  if (tileErrorShown) return;
+  tileErrorShown = true;
+  const n = document.createElement('div');
+  n.textContent = msg;
+  n.style.cssText =
+    'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;' +
+    'background:rgba(30,35,38,0.95);border:1px solid #374145;color:#e5484d;' +
+    'padding:8px 12px;border-radius:6px;font-size:12px;max-width:80%;text-align:center;';
+  document.getElementById('map').appendChild(n);
+}
+cartoTiles.on('tileerror', () =>
+  showMapNotice('map tiles could not load — check this machine’s internet connection. ' +
+                'the basemap needs no API key; try the OpenStreetMap layer (top-right).'));
 
 function encType(crypt) {
   if (!crypt || crypt === 'Open') return 'Open';
