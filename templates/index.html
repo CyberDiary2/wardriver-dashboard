@@ -314,8 +314,8 @@ const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{
 const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution:'&copy; OpenStreetMap contributors', maxZoom:19
 });
-cartoTiles.addTo(map);
-L.control.layers({ 'CARTO dark': cartoTiles, 'OpenStreetMap': osmTiles }, null,
+osmTiles.addTo(map);
+L.control.layers({ 'OpenStreetMap': osmTiles, 'CARTO dark': cartoTiles }, null,
                  { position:'topright' }).addTo(map);
 
 // If tiles can't load, show one honest notice (grey map = no connection, not a key).
@@ -331,7 +331,7 @@ function showMapNotice(msg) {
     'padding:8px 12px;border-radius:6px;font-size:12px;max-width:80%;text-align:center;';
   document.getElementById('map').appendChild(n);
 }
-cartoTiles.on('tileerror', () =>
+osmTiles.on('tileerror', () =>
   showMapNotice('map tiles could not load — check this machine’s internet connection. ' +
                 'the basemap needs no API key; try the OpenStreetMap layer (top-right).'));
 
